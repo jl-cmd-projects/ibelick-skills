@@ -1,0 +1,23 @@
+{
+  "name": "ibelick-skills",
+  "displayName": "ibelick-skills",
+  "description": "Curated subset of Julien Thibeaut's ibelick/skills: extract-taste, create-canvas, device-frames, and baseline-ui.",
+  "author": {
+    "name": "Julien Thibeaut",
+    "url": "https://github.com/ibelick"
+  },
+  "homepage": "https://github.com/jl-cmd-projects/ibelick-skills",
+  "repository": "https://github.com/jl-cmd-projects/ibelick-skills",
+  "license": "MIT",
+  "keywords": [
+    "ibelick",
+    "ui-skills",
+    "extract-taste",
+    "create-canvas",
+    "device-frames",
+    "baseline-ui",
+    "claude-code",
+    "codex",
+    "skills"
+  ]
+}

@@ -1,0 +1,153 @@
+name: Upstream sync
+
+on:
+  schedule:
+    - cron: "37 7 * * *"
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: Branch to sync, main or sync-proof/*
+        default: main
+
+permissions: {}
+
+concurrency:
+  group: upstream-sync-${{ inputs.target_branch || 'main' }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPOSITORY: ibelick/skills
+  UPSTREAM_BRANCH: main
+  APPROVED_SKILLS: extract-taste create-canvas device-frames baseline-ui
+  FORK_OWNED_PATHS: .gitattributes .github .claude-plugin .agents plugins/ibelick-skills/.claude-plugin plugins/ibelick-skills/.codex-plugin plugins/ibelick-skills/assets README.md tests
+  TARGET_BRANCH: ${{ inputs.target_branch || 'main' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build and test upstream skills with this plugin's layout
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      fork_commit: ${{ steps.build.outputs.fork_commit }}
+      upstream_commit: ${{ steps.build.outputs.upstream_commit }}
+      tree: ${{ steps.build.outputs.tree }}
+    steps:
+      - name: Check the target branch
+        run: |
+          case "$TARGET_BRANCH" in
+            main | sync-proof/*) ;;
+            *) echo "upstream sync targets main or sync-proof/* only, got ${TARGET_BRANCH}"; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Test the sync tree builder
+        run: .github/upstream-sync/sync-ibelick.test.sh
+      - name: Build the synced tree from ibelick/skills
+        id: build
+        run: |
+          fork_commit=$(git rev-parse HEAD)
+          git fetch --quiet --depth=1 "https://github.com/${UPSTREAM_REPOSITORY}.git" "${UPSTREAM_BRANCH}"
+          upstream_commit=$(git rev-parse FETCH_HEAD)
+          tree=$(.github/upstream-sync/sync-ibelick.sh "$upstream_commit" "$fork_commit")
+          {
+            echo "fork_commit=$fork_commit"
+            echo "upstream_commit=$upstream_commit"
+          } >> "$GITHUB_OUTPUT"
+          changed_content=$(git diff --name-only "$fork_commit" "$tree" -- ':!.github/upstream-commit')
+          if [ -z "$changed_content" ]; then
+            echo "${TARGET_BRANCH} already matches ${UPSTREAM_REPOSITORY}@${upstream_commit:0:7} for approved skills"
+            exit 0
+          fi
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          git diff --stat "$fork_commit" "$tree"
+          git read-tree --reset -u "$tree"
+      - name: Test the built tree
+        if: steps.build.outputs.tree != ''
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -v -s tests
+
+  push:
+    name: Push the sync commit
+    needs: build
+    if: needs.build.outputs.tree != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.fork_commit }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Rebuild the tested tree and commit it
+        id: commit
+        env:
+          UPSTREAM_COMMIT: ${{ needs.build.outputs.upstream_commit }}
+          TESTED_TREE: ${{ needs.build.outputs.tree }}
+        run: |
+          git fetch --quiet --depth=1 "https://github.com/${UPSTREAM_REPOSITORY}.git" "${UPSTREAM_COMMIT}"
+          tree=$(.github/upstream-sync/sync-ibelick.sh "$UPSTREAM_COMMIT" HEAD)
+          if [ "$tree" != "$TESTED_TREE" ]; then
+            echo "::error::rebuilt tree ${tree} differs from the tested tree ${TESTED_TREE}"
+            exit 1
+          fi
+          commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit-tree "$tree" -p HEAD \
+            -m "Sync approved skills to ${UPSTREAM_REPOSITORY}@${UPSTREAM_COMMIT:0:7}" \
+            -m "Upstream-Commit: ${UPSTREAM_COMMIT}")
+          git log --oneline -1 "$commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Push the commit and trigger CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: |
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            git push --quiet "https://github.com/${GITHUB_REPOSITORY}.git" "${COMMIT}:refs/heads/${TARGET_BRANCH}"
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$TARGET_BRANCH"
+
+  report:
+    name: Report the sync result in an issue
+    needs: [build, push]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open the sync failure issue, or close it after a good run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SYNC_FAILED: ${{ needs.build.result == 'failure' || needs.push.result == 'failure' }}
+          TITLE: Upstream sync of ${{ inputs.target_branch || 'main' }} failed
+        run: |
+          if ! open_issues=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 500 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | sort_by(.number) | .[].number'); then
+            echo "::warning::cannot read issues in ${GITHUB_REPOSITORY}; turn on Issues in the repository settings"
+            [ "$SYNC_FAILED" = false ]
+            exit
+          fi
+          if [ "$SYNC_FAILED" = true ]; then
+            body="The upstream sync of ${TARGET_BRANCH} failed: ${RUN_URL}"
+            if [ -n "$open_issues" ]; then
+              gh issue comment "${open_issues%%$'\n'*}" --repo "$GITHUB_REPOSITORY" --body "$body"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$body"
+            fi
+          else
+            for number in $open_issues; do
+              gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "The upstream sync of ${TARGET_BRANCH} passed: ${RUN_URL}"
+            done
+          fi

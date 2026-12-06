@@ -1,0 +1,41 @@
+{
+  "name": "ibelick-skills",
+  "version": "0.1.0",
+  "description": "Curated subset of Julien Thibeaut's ibelick/skills: extract-taste, create-canvas, device-frames, and baseline-ui.",
+  "author": {
+    "name": "Julien Thibeaut",
+    "url": "https://github.com/ibelick"
+  },
+  "homepage": "https://github.com/jl-cmd-projects/ibelick-skills",
+  "repository": "https://github.com/jl-cmd-projects/ibelick-skills",
+  "license": "MIT",
+  "keywords": [
+    "ibelick",
+    "ui-skills",
+    "extract-taste",
+    "create-canvas",
+    "device-frames",
+    "baseline-ui"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "ibelick-skills",
+    "shortDescription": "Curated UI design and taste skills from ibelick/skills.",
+    "longDescription": "Auto-synced subset of Julien Thibeaut's ibelick/skills for Claude Code and Codex: extract-taste, create-canvas, device-frames, and baseline-ui.",
+    "developerName": "Julien Thibeaut (curated mirror by jl-cmd-projects)",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Extract the taste of this site into a live canvas.",
+      "Clean up this UI with baseline-ui."
+    ],
+    "websiteURL": "https://github.com/jl-cmd-projects/ibelick-skills",
+    "brandColor": "#18181B",
+    "composerIcon": "./assets/ibelick-skills.svg",
+    "logo": "./assets/ibelick-skills.svg"
+  }
+}

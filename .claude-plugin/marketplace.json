@@ -1,0 +1,14 @@
+{
+  "name": "ibelick-skills",
+  "owner": {
+    "name": "jl-cmd"
+  },
+  "description": "Curated Claude Code and Codex plugin auto-synced nightly from ibelick/skills (extract-taste, create-canvas, device-frames, baseline-ui).",
+  "plugins": [
+    {
+      "name": "ibelick-skills",
+      "source": "./plugins/ibelick-skills",
+      "description": "Curated subset of Julien Thibeaut's ibelick/skills: extract-taste, create-canvas, device-frames, and baseline-ui."
+    }
+  ]
+}
